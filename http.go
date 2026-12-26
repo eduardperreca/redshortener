@@ -71,8 +71,8 @@ func newHandler(links *Links, base *url.URL, ipHeader string) http.Handler {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		expiresIn := time.Duration(req.ExpiresIn) * time.Second
-		if req.ExpiresIn < 0 || expiresIn > maxExpiresIn {
+		// Compared in seconds: a large value overflows time.Duration.
+		if req.ExpiresIn < 0 || req.ExpiresIn > int64(maxExpiresIn/time.Second) {
 			writeError(w, http.StatusBadRequest, "expires_in must be between 0 and 315360000 seconds")
 			return
 		}
@@ -84,7 +84,7 @@ func newHandler(links *Links, base *url.URL, ipHeader string) http.Handler {
 			return
 		}
 
-		link, err := links.Create(r.Context(), req.URL, expiresIn, req.Alias)
+		link, err := links.Create(r.Context(), req.URL, time.Duration(req.ExpiresIn)*time.Second, req.Alias)
 		if errors.Is(err, errTaken) {
 			writeError(w, http.StatusConflict, err.Error())
 			return
@@ -123,6 +123,10 @@ func newHandler(links *Links, base *url.URL, ipHeader string) http.Handler {
 	// A wrong token and an unknown code get the same 404.
 	change := func(w http.ResponseWriter, r *http.Request, url string) {
 		code := r.PathValue("code")
+		if !validCode(code) {
+			writeError(w, http.StatusNotFound, "link not found, or wrong token")
+			return
+		}
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		var err error
 		if url == "" {
